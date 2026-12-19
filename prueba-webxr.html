@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Prueba independiente de colocación de un objeto 3D con WebXR hit-test.">
+    <title>Prueba WebXR - Tecnología en tus manos</title>
+
+    <!-- A-Frame 1.6.0 integra la escena WebXR y el componente ar-hit-test. -->
+    <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+    <script>
+        // Actualiza las instrucciones según el estado del seguimiento de superficies.
+        AFRAME.registerComponent('estado-hit-test', {
+            init: function () {
+                var estado = document.querySelector('#estado');
+
+                this.el.addEventListener('ar-hit-test-start', function () {
+                    estado.textContent = 'Buscando una superficie real...';
+                });
+
+                this.el.addEventListener('ar-hit-test-achieved', function () {
+                    estado.textContent = 'Superficie detectada. Toca la pantalla para colocar el cubo.';
+                });
+
+                this.el.addEventListener('ar-hit-test-select', function () {
+                    estado.textContent = 'Cubo colocado. Toca de nuevo una superficie para recolocarlo.';
+                });
+            }
+        });
+    </script>
+    <style>
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+        }
+
+        #instrucciones {
+            position: fixed;
+            z-index: 1;
+            top: 1rem;
+            left: 1rem;
+            max-width: min(28rem, calc(100vw - 4rem));
+            padding: 0.9rem 1rem;
+            border-radius: 0.5rem;
+            background: rgba(0, 0, 0, 0.76);
+            color: #fff;
+            pointer-events: none;
+        }
+
+        #instrucciones h1 {
+            margin: 0 0 0.45rem;
+            font-size: 1.1rem;
+        }
+
+        #instrucciones p {
+            margin: 0.35rem 0 0;
+            font-size: 0.9rem;
+            line-height: 1.4;
+        }
+    </style>
+</head>
+<body>
+    <main id="instrucciones" aria-live="polite">
+        <h1>Prueba de colocación WebXR</h1>
+        <p id="estado" role="status">Pulsa el botón de realidad aumentada para iniciar y buscar una superficie.</p>
+        <p>Al detectarla, toca la pantalla para colocar el cubo. Puedes tocar de nuevo para moverlo.</p>
+        <p>Se requiere un navegador y dispositivo compatibles, y servir esta página mediante HTTPS.</p>
+    </main>
+
+    <!-- WebXR solicita hit-test y anclajes; la superposición DOM es opcional. -->
+    <a-scene
+        webxr="referenceSpaceType: local; requiredFeatures: hit-test; optionalFeatures: anchors, dom-overlay; overlayElement: #instrucciones"
+        xr-mode-ui="XRMode: ar; enterAREnabled: true; enterVREnabled: false"
+        ar-hit-test="target: #cubo; type: footprint"
+        estado-hit-test
+        renderer="colorManagement: true">
+
+        <!-- El componente ar-hit-test hace visible el cubo al confirmar su posición. -->
+        <a-entity id="cubo" visible="false">
+            <a-box
+                position="0 0.09 0"
+                width="0.18"
+                height="0.18"
+                depth="0.18"
+                color="#1976D2">
+            </a-box>
+        </a-entity>
+
+        <a-entity camera></a-entity>
+    </a-scene>
+
+    <!--
+        Fuentes y licencias:
+        - A-Frame 1.6.0, componente WebXR y ar-hit-test: https://aframe.io/docs/1.6.0/
+          Código y contenido de A-Frame bajo licencia MIT: https://github.com/aframevr/aframe/blob/v1.6.0/LICENSE
+        - WebXR Hit Test API, especificación del W3C Immersive Web Working Group:
+          https://immersive-web.github.io/hit-test/
+        - No se incorporan otras librerías ni activos externos.
+    -->
+</body>
+</html>
