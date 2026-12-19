@@ -1,0 +1,45 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Tecnología en tus manos - Prueba RA</title>
+
+    <!-- A-Frame permite crear la escena y los objetos 3D. -->
+    <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+
+    <!-- AR.js incorpora el seguimiento de marcadores. -->
+    <script src="https://raw.githack.com/AR-js-org/AR.js/master/aframe/build/aframe-ar.js"></script>
+</head>
+
+<body style="margin: 0; overflow: hidden;">
+
+    <!-- Escena de realidad aumentada con la cámara. -->
+    <a-scene
+        embedded
+        arjs="sourceType: webcam; debugUIEnabled: false"
+        vr-mode-ui="enabled: false">
+
+        <!-- El objeto aparece al detectar el marcador Hiro. -->
+        <a-marker preset="hiro">
+
+            <a-box
+                position="0 0.5 0"
+                width="1"
+                height="1"
+                depth="1"
+                color="#1976D2">
+            </a-box>
+
+        </a-marker>
+
+        <!-- Cámara controlada por AR.js. -->
+        <a-entity camera></a-entity>
+
+    </a-scene>
+
+</body>
+</html>

@@ -1,0 +1,210 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Tecnología en tus manos - Prueba RA</title>
+
+    <!-- A-Frame permite crear la escena y los objetos 3D. -->
+    <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+
+    <!-- AR.js incorpora el seguimiento de marcadores. -->
+    <script src="https://raw.githack.com/AR-js-org/AR.js/master/aframe/build/aframe-ar.js"></script>
+</head>
+
+<body style="margin: 0; overflow: hidden;">
+
+    <!-- Escena de realidad aumentada con la cámara. -->
+    <a-scene
+        embedded
+        arjs="sourceType: webcam; debugUIEnabled: false"
+        vr-mode-ui="enabled: false">
+
+        <!-- El objeto aparece al detectar el marcador Hiro. -->
+        <a-marker preset="hiro">
+
+
+        <!-- Placa base: todos sus elementos comparten posición. -->
+        <a-entity
+            id="placa-base"
+            scale="0.5 0.5 0.5">
+
+            <!-- Superficie principal de la placa. -->
+            <a-box
+                position="0 0.06 0"
+                width="1.8"
+                height="0.12"
+                depth="1.5"
+                color="#176B50">
+            </a-box>
+
+            <!-- Zócalo del procesador CPU. -->
+            <a-box
+                position="-0.25 0.15 -0.15"
+                width="0.55"
+                height="0.06"
+                depth="0.55"
+                color="#B0BEC5">
+            </a-box>
+
+            <!-- Interior del zócalo CPU. -->
+            <a-box
+                position="-0.25 0.21 -0.15"
+                width="0.42"
+                height="0.02"
+                depth="0.42"
+                color="#455A64">
+            </a-box>
+
+            <!-- Primera ranura de memoria RAM. -->
+            <a-box
+                position="0.30 0.14 0"
+                width="0.06"
+                height="0.07"
+                depth="1.1"
+                color="#263238">
+            </a-box>
+
+            <!-- Segunda ranura de memoria RAM. -->
+            <a-box
+                position="0.42 0.14 0"
+                width="0.06"
+                height="0.07"
+                depth="1.1"
+                color="#1565C0">
+            </a-box>
+
+            <!-- Tercera ranura de memoria RAM. -->
+            <a-box
+                position="0.54 0.14 0"
+                width="0.06"
+                height="0.07"
+                depth="1.1"
+                color="#263238">
+            </a-box>
+
+            <!-- Cuarta ranura de memoria RAM. -->
+            <a-box
+                position="0.66 0.14 0"
+                width="0.06"
+                height="0.07"
+                depth="1.1"
+                color="#1565C0">
+            </a-box>
+
+            <!-- Chipset de la placa base. -->
+            <a-box
+                position="-0.55 0.15 0.55"
+                width="0.30"
+                height="0.06"
+                depth="0.30"
+                color="#37474F">
+            </a-box>
+
+
+            <!-- Ranura PCIe principal para tarjetas de expansión. -->
+            <a-box
+                position="-0.12 0.15 0.38"
+                width="0.52"
+                height="0.08"
+                depth="0.06"
+                color="#212121">
+            </a-box>
+
+            <!-- Ranura PCIe secundaria de menor longitud. -->
+            <a-box
+                position="0.10 0.15 0.58"
+                width="0.38"
+                height="0.08"
+                depth="0.06"
+                color="#455A64">
+            </a-box>
+
+            <!-- Conectores SATA para unidades de almacenamiento. -->
+            <a-box
+                position="0.78 0.16 0.22"
+                width="0.13"
+                height="0.12"
+                depth="0.14"
+                color="#F57C00">
+            </a-box>
+
+            <a-box
+                position="0.78 0.16 0.42"
+                width="0.13"
+                height="0.12"
+                depth="0.14"
+                color="#F57C00">
+            </a-box>
+
+
+            <!-- Condensadores próximos al zócalo de la CPU. -->
+            <a-cylinder
+                position="-0.65 0.17 -0.40"
+                radius="0.045"
+                height="0.20"
+                color="#78909C">
+            </a-cylinder>
+
+            <a-cylinder
+                position="-0.65 0.17 -0.22"
+                radius="0.045"
+                height="0.20"
+                color="#78909C">
+            </a-cylinder>
+
+            <a-cylinder
+                position="-0.65 0.17 -0.04"
+                radius="0.045"
+                height="0.20"
+                color="#78909C">
+            </a-cylinder>
+
+            <!-- Identifica el zócalo del procesador. -->
+            <a-text
+                value="CPU"
+                position="-0.25 0.235 -0.15"
+                rotation="-90 0 0"
+                align="center"
+                color="#FFFFFF"
+                width="0.6"
+                side="double">
+            </a-text>
+
+            <!-- Identifica las ranuras de memoria RAM. -->
+            <a-text
+                value="RAM"
+                position="0.48 0.20 -0.62"
+                rotation="-90 0 0"
+                align="center"
+                color="#FFFFFF"
+                width="0.5"
+                side="double">
+            </a-text>
+
+            <!-- Identifica la ranura PCIe principal. -->
+            <a-text
+                value="PCIe"
+                position="-0.12 0.21 0.38"
+                rotation="-90 0 0"
+                align="center"
+                color="#FFFFFF"
+                width="0.5"
+                side="double">
+            </a-text>
+
+        </a-entity> <!-- Cierra la placa base y sus etiquetas. -->
+
+        </a-marker>
+
+        <!-- Cámara controlada por AR.js. -->
+        <a-entity camera></a-entity>
+
+    </a-scene>
+
+</body>
+</html>
+
