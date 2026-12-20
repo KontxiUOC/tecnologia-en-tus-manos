@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Prueba WebXR para colocar una placa base con detección directa de superficies.">
+    <title>Placa base WebXR</title>
+
+    <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+    <script>
+        // Gestiona la sesión y consulta WebXR Hit Test sin usar ar-hit-test.
+        AFRAME.registerComponent('hit-test-webxr-directo', {
+            schema: {
+                reticle: { type: 'selector' },
+                target: { type: 'selector' }
+            },
+
+            init: function () {
+                this.status = document.querySelector('#estado');
+                this.diagnostics = document.querySelector('#diagnosticos');
+                this.reticle = this.data.reticle;
+                this.target = this.data.target;
+                this.session = null;
+                this.hitTestSource = null;
+                this.referenceSpace = null;
+                this.lastHitMatrix = null;
+                this.hasReportedHit = false;
+
+                this.onEnterVR = this.onEnterVR.bind(this);
+                this.onExitVR = this.onExitVR.bind(this);
+                this.onSelect = this.onSelect.bind(this);
+                this.onSessionEnd = this.onSessionEnd.bind(this);
+
+                this.el.addEventListener('enter-vr', this.onEnterVR);
+                this.el.addEventListener('exit-vr', this.onExitVR);
+                this.report('Página cargada. Entra en AR y busca una superficie.');
+                this.checkSupport();
+            },
+
+            remove: function () {
+                this.el.removeEventListener('enter-vr', this.onEnterVR);
+                this.el.removeEventListener('exit-vr', this.onExitVR);
+                this.stopSession();
+            },
+
+            report: function (message) {
+                this.status.textContent = message;
+                var entry = document.createElement('li');
+                entry.textContent = new Date().toLocaleTimeString() + ' — ' + message;
+                this.diagnostics.prepend(entry);
+            },
+
+            checkSupport: function () {
+                if (!window.isSecureContext) {
+                    this.report('Aviso: WebXR requiere HTTPS o localhost.');
+                }
+
+                if (!navigator.xr) {
+                    this.report('Este navegador no expone navigator.xr; no se puede iniciar WebXR.');
+                    return;
+                }
+
+                navigator.xr.isSessionSupported('immersive-ar').then(function (supported) {
+                    this.report(supported
+                        ? 'El navegador indica que immersive-ar está disponible.'
+                        : 'El navegador indica que immersive-ar no está disponible.');
+                }.bind(this)).catch(function (error) {
+                    this.report('No se pudo consultar el soporte WebXR: ' + error.message);
+                }.bind(this));
+            },
+
+            onEnterVR: function () {
+                this.startSession();
+            },
+
+            startSession: async function () {
+                var renderer = this.el.sceneEl.renderer;
+                var session = renderer && renderer.xr && renderer.xr.getSession();
+
+                if (!session) {
+                    this.report('No se encontró una sesión WebXR immersive-ar activa.');
+                    return;
+                }
+
+                this.session = session;
+                session.addEventListener('select', this.onSelect);
+                session.addEventListener('end', this.onSessionEnd);
+                this.report('Sesión AR activa. Mueve el teléfono para localizar una superficie.');
+
+                try {
+                    var viewerSpace = await session.requestReferenceSpace('viewer');
+                    var hitTestSource = await session.requestHitTestSource({ space: viewerSpace });
+                    var referenceSpace = renderer.xr.getReferenceSpace();
+                    if (!referenceSpace) {
+                        referenceSpace = await session.requestReferenceSpace('local');
+                    }
+
+                    if (this.session !== session) {
+                        hitTestSource.cancel();
+                        return;
+                    }
+
+                    this.hitTestSource = hitTestSource;
+                    this.referenceSpace = referenceSpace;
+                    this.report('Hit Test activo. Cuando aparezca la retícula, toca para colocar o recolocar la placa.');
+                } catch (error) {
+                    this.report('No se pudo iniciar WebXR Hit Test: ' + error.message);
+                }
+            },
+
+            tick: function () {
+                if (!this.session || !this.hitTestSource || !this.referenceSpace) {
+                    return;
+                }
+
+                var scene = this.el.sceneEl;
+                var frame = scene.frame || scene.renderer.xr.getFrame();
+                if (!frame) {
+                    return;
+                }
+
+                var results = frame.getHitTestResults(this.hitTestSource);
+                if (!results.length) {
+                    this.lastHitMatrix = null;
+                    this.reticle.object3D.visible = false;
+                    if (this.hasReportedHit) {
+                        this.report('La retícula ha perdido la superficie. Mueve el teléfono lentamente.');
+                        this.hasReportedHit = false;
+                    }
+                    return;
+                }
+
+                var pose = results[0].getPose(this.referenceSpace);
+                if (!pose) {
+                    return;
+                }
+
+                this.lastHitMatrix = new THREE.Matrix4().fromArray(pose.transform.matrix);
+                this.reticle.object3D.matrixAutoUpdate = false;
+                this.reticle.object3D.matrix.copy(this.lastHitMatrix);
+                this.reticle.object3D.matrixWorldNeedsUpdate = true;
+                this.reticle.object3D.visible = true;
+
+                if (!this.hasReportedHit) {
+                    this.report('Superficie detectada. Toca para colocar la placa.');
+                    this.hasReportedHit = true;
+                }
+            },
+
+            onSelect: function () {
+                if (!this.lastHitMatrix) {
+                    this.report('Toque recibido, pero no hay una superficie detectada bajo la retícula.');
+                    return;
+                }
+
+                // La pose WebXR no incluye la escala de la entidad; se conserva al componer la matriz.
+                this.target.object3D.matrixAutoUpdate = false;
+                this.target.object3D.matrix.copy(this.lastHitMatrix);
+                this.target.object3D.matrix.scale(this.target.object3D.scale);
+                this.target.object3D.matrixWorldNeedsUpdate = true;
+                this.target.object3D.visible = true;
+                this.report('Placa colocada. Toca otra superficie detectada para recolocarla.');
+            },
+
+            onExitVR: function () {
+                this.stopSession();
+                this.report('Sesión AR finalizada.');
+            },
+
+            onSessionEnd: function () {
+                this.stopSession();
+            },
+
+            stopSession: function () {
+                if (this.session) {
+                    this.session.removeEventListener('select', this.onSelect);
+                    this.session.removeEventListener('end', this.onSessionEnd);
+                }
+                if (this.hitTestSource) {
+                    this.hitTestSource.cancel();
+                }
+
+                this.session = null;
+                this.hitTestSource = null;
+                this.referenceSpace = null;
+                this.lastHitMatrix = null;
+                this.hasReportedHit = false;
+                if (this.reticle) {
+                    this.reticle.object3D.visible = false;
+                }
+            }
+        });
+    </script>
+    <style>
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+        }
+
+        #panel {
+            position: fixed;
+            z-index: 2;
+            top: 0.75rem;
+            left: 0.75rem;
+            width: min(25rem, calc(100vw - 3.5rem));
+            max-height: calc(100vh - 2rem);
+            overflow-y: auto;
+            padding: 0.85rem 1rem;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            border-radius: 0.5rem;
+            background: rgba(0, 0, 0, 0.84);
+            color: #fff;
+            font-size: 0.95rem;
+            line-height: 1.5;
+        }
+
+        #panel h1 {
+            margin: 0 0 0.5rem;
+            font-size: 1.15rem;
+        }
+
+        #panel p {
+            margin: 0.45rem 0;
+        }
+
+        #estado {
+            padding: 0.55rem 0.65rem;
+            border-left: 3px solid #00e5ff;
+            background: rgba(255, 255, 255, 0.09);
+        }
+
+        #panel details {
+            margin-top: 0.65rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.22);
+            padding-top: 0.55rem;
+        }
+
+        #panel summary {
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        #diagnosticos {
+            display: flex;
+            flex-direction: column;
+            gap: 0.35rem;
+            max-height: 35vh;
+            overflow-y: auto;
+            margin: 0.55rem 0 0;
+            padding: 0;
+            list-style: none;
+        }
+
+        #diagnosticos li {
+            padding: 0.45rem 0.55rem;
+            border-radius: 0.25rem;
+            background: rgba(255, 255, 255, 0.09);
+            overflow-wrap: anywhere;
+        }
+    </style>
+</head>
+<body>
+    <main id="panel" aria-live="polite">
+        <h1>Placa base · WebXR</h1>
+        <p id="estado" role="status">Preparando comprobaciones WebXR…</p>
+        <p>Entra en AR. Mueve el teléfono hasta ver la retícula y toca para colocar o recolocar la placa.</p>
+
+        <details>
+            <summary>Registro de diagnóstico</summary>
+            <ol id="diagnosticos"></ol>
+        </details>
+    </main>
+
+    <a-scene
+        webxr="referenceSpaceType: local; requiredFeatures: local; optionalFeatures: hit-test, dom-overlay; overlayElement: #panel"
+        xr-mode-ui="XRMode: ar; enterAREnabled: true; enterVREnabled: false"
+        hit-test-webxr-directo="reticle: #reticula; target: #placa-base">
+
+        <!-- Escala X/Z ajustada a 30,5 × 24,4 cm, dimensiones de una placa ATX. -->
+        <a-entity id="placa-base" visible="false" scale="0.1694 0.163 0.1627">
+            <!-- Superficie principal de la placa. -->
+            <a-box
+                position="0 0.06 0"
+                width="1.8"
+                height="0.12"
+                depth="1.5"
+                color="#176B50">
+            </a-box>
+
+            <!-- Zócalo del procesador CPU e interior. -->
+            <a-box
+                position="-0.25 0.15 -0.15"
+                width="0.55"
+                height="0.06"
+                depth="0.55"
+                color="#B0BEC5">
+            </a-box>
+            <a-box
+                position="-0.25 0.21 -0.15"
+                width="0.42"
+                height="0.02"
+                depth="0.42"
+                color="#455A64">
+            </a-box>
+
+            <!-- Cuatro ranuras de memoria RAM. -->
+            <a-box
+                position="0.30 0.14 0"
+                width="0.06"
+                height="0.07"
+                depth="1.1"
+                color="#263238">
+            </a-box>
+            <a-box
+                position="0.42 0.14 0"
+                width="0.06"
+                height="0.07"
+                depth="1.1"
+                color="#1565C0">
+            </a-box>
+            <a-box
+                position="0.54 0.14 0"
+                width="0.06"
+                height="0.07"
+                depth="1.1"
+                color="#263238">
+            </a-box>
+            <a-box
+                position="0.66 0.14 0"
+                width="0.06"
+                height="0.07"
+                depth="1.1"
+                color="#1565C0">
+            </a-box>
+
+            <!-- Chipset de la placa. -->
+            <a-box
+                position="-0.55 0.15 0.55"
+                width="0.30"
+                height="0.06"
+                depth="0.30"
+                color="#37474F">
+            </a-box>
+
+            <!-- Ranuras PCIe principal y secundaria. -->
+            <a-box
+                position="-0.12 0.15 0.38"
+                width="0.52"
+                height="0.08"
+                depth="0.06"
+                color="#212121">
+            </a-box>
+            <a-box
+                position="0.10 0.15 0.58"
+                width="0.38"
+                height="0.08"
+                depth="0.06"
+                color="#455A64">
+            </a-box>
+
+            <!-- Conectores SATA. -->
+            <a-box
+                position="0.78 0.16 0.22"
+                width="0.13"
+                height="0.12"
+                depth="0.14"
+                color="#F57C00">
+            </a-box>
+            <a-box
+                position="0.78 0.16 0.42"
+                width="0.13"
+                height="0.12"
+                depth="0.14"
+                color="#F57C00">
+            </a-box>
+
+            <!-- Condensadores próximos al zócalo de la CPU. -->
+            <a-cylinder
+                position="-0.65 0.17 -0.40"
+                radius="0.045"
+                height="0.20"
+                color="#78909C">
+            </a-cylinder>
+            <a-cylinder
+                position="-0.65 0.17 -0.22"
+                radius="0.045"
+                height="0.20"
+                color="#78909C">
+            </a-cylinder>
+            <a-cylinder
+                position="-0.65 0.17 -0.04"
+                radius="0.045"
+                height="0.20"
+                color="#78909C">
+            </a-cylinder>
+
+            <!-- Etiquetas visibles de CPU, RAM y PCIe. -->
+            <a-text
+                value="CPU"
+                position="-0.25 0.235 -0.15"
+                rotation="-90 0 0"
+                align="center"
+                color="#FFFFFF"
+                width="0.6"
+                side="double">
+            </a-text>
+            <a-text
+                value="RAM"
+                position="0.48 0.20 -0.62"
+                rotation="-90 0 0"
+                align="center"
+                color="#FFFFFF"
+                width="0.5"
+                side="double">
+            </a-text>
+            <a-text
+                value="PCIe"
+                position="-0.12 0.21 0.38"
+                rotation="-90 0 0"
+                align="center"
+                color="#FFFFFF"
+                width="0.5"
+                side="double">
+            </a-text>
+        </a-entity>
+
+        <!-- La pose de la retícula sigue directamente la superficie detectada. -->
+        <a-entity id="reticula" visible="false">
+            <a-ring
+                rotation="-90 0 0"
+                radius-inner="0.045"
+                radius-outer="0.06"
+                color="#00E5FF"
+                material="shader: flat; side: double">
+            </a-ring>
+            <a-circle
+                rotation="-90 0 0"
+                radius="0.012"
+                color="#FFFFFF"
+                material="shader: flat; side: double">
+            </a-circle>
+        </a-entity>
+
+        <a-entity camera></a-entity>
+    </a-scene>
+</body>
+</html>
