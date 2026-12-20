@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Prototipo V4.1 WebXR con textura fotográfica de una placa base Gigabyte MicroATX.">
+    <title>GIGABYTE WebXR · V4.1</title>
+
+    <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+    <script>
+        // Gestiona WebXR Hit Test directamente y registra el estado de la textura local.
+        AFRAME.registerComponent('hit-test-webxr-directo', {
+            schema: {
+                reticle: { type: 'selector' },
+                target: { type: 'selector' },
+                image: { type: 'selector' }
+            },
+
+            init: function () {
+                this.status = document.querySelector('#estado');
+                this.diagnostics = document.querySelector('#diagnosticos');
+                this.reticle = this.data.reticle;
+                this.target = this.data.target;
+                this.image = this.data.image;
+                this.session = null;
+                this.hitTestSource = null;
+                this.referenceSpace = null;
+                this.lastHitMatrix = null;
+                this.hasReportedHit = false;
+
+                this.onEnterVR = this.onEnterVR.bind(this);
+                this.onExitVR = this.onExitVR.bind(this);
+                this.onSelect = this.onSelect.bind(this);
+                this.onSessionEnd = this.onSessionEnd.bind(this);
+                this.onImageLoad = this.onImageLoad.bind(this);
+                this.onImageError = this.onImageError.bind(this);
+
+                this.el.addEventListener('enter-vr', this.onEnterVR);
+                this.el.addEventListener('exit-vr', this.onExitVR);
+                this.image.addEventListener('load', this.onImageLoad);
+                this.image.addEventListener('error', this.onImageError);
+
+                if (this.image.complete && this.image.naturalWidth) {
+                    this.onImageLoad();
+                }
+
+                this.report('Página V4.1 cargada. Entra en AR y busca una superficie.');
+                this.checkSupport();
+            },
+
+            remove: function () {
+                this.el.removeEventListener('enter-vr', this.onEnterVR);
+                this.el.removeEventListener('exit-vr', this.onExitVR);
+                this.image.removeEventListener('load', this.onImageLoad);
+                this.image.removeEventListener('error', this.onImageError);
+                this.stopSession();
+            },
+
+            report: function (message) {
+                this.status.textContent = message;
+                var entry = document.createElement('li');
+                entry.textContent = new Date().toLocaleTimeString() + ' — ' + message;
+                this.diagnostics.prepend(entry);
+            },
+
+            onImageLoad: function () {
+                var width = this.image.naturalWidth;
+                var height = this.image.naturalHeight;
+
+                if (width === height) {
+                    this.report('Textura cargada: ' + width + ' × ' + height + ' px; proporción 1:1, sin deformación en la superficie cuadrada.');
+                } else {
+                    this.report('Textura cargada: ' + width + ' × ' + height + ' px; no es cuadrada y puede deformarse al cubrir la superficie MicroATX.');
+                }
+            },
+
+            onImageError: function () {
+                this.report('Error al cargar assets/images/placa-gigabyte.webp; comprueba la ruta y sirve la página por HTTP o HTTPS.');
+            },
+
+            checkSupport: function () {
+                if (!window.isSecureContext) {
+                    this.report('Aviso: WebXR requiere HTTPS o localhost.');
+                }
+
+                if (!navigator.xr) {
+                    this.report('Este navegador no expone navigator.xr; no se puede iniciar WebXR.');
+                    return;
+                }
+
+                navigator.xr.isSessionSupported('immersive-ar').then(function (supported) {
+                    this.report(supported
+                        ? 'El navegador indica que immersive-ar está disponible.'
+                        : 'El navegador indica que immersive-ar no está disponible.');
+                }.bind(this)).catch(function (error) {
+                    this.report('No se pudo consultar el soporte WebXR: ' + error.message);
+                }.bind(this));
+            },
+
+            onEnterVR: function () {
+                this.startSession();
+            },
+
+            startSession: async function () {
+                var renderer = this.el.sceneEl.renderer;
+                var session = renderer && renderer.xr && renderer.xr.getSession();
+
+                if (!session) {
+                    this.report('No se encontró una sesión WebXR immersive-ar activa.');
+                    return;
+                }
+
+                this.session = session;
+                session.addEventListener('select', this.onSelect);
+                session.addEventListener('end', this.onSessionEnd);
+                this.report('Sesión AR activa. Mueve el teléfono para localizar una superficie.');
+
+                try {
+                    var viewerSpace = await session.requestReferenceSpace('viewer');
+                    var hitTestSource = await session.requestHitTestSource({ space: viewerSpace });
+                    var referenceSpace = renderer.xr.getReferenceSpace();
+                    if (!referenceSpace) {
+                        referenceSpace = await session.requestReferenceSpace('local');
+                    }
+
+                    if (this.session !== session) {
+                        hitTestSource.cancel();
+                        return;
+                    }
+
+                    this.hitTestSource = hitTestSource;
+                    this.referenceSpace = referenceSpace;
+                    this.report('Hit Test activo. Cuando aparezca la retícula, toca para colocar o recolocar la placa.');
+                } catch (error) {
+                    this.report('No se pudo iniciar WebXR Hit Test: ' + error.message);
+                }
+            },
+
+            tick: function () {
+                if (!this.session || !this.hitTestSource || !this.referenceSpace) {
+                    return;
+                }
+
+                var scene = this.el.sceneEl;
+                var frame = scene.frame || scene.renderer.xr.getFrame();
+                if (!frame) {
+                    return;
+                }
+
+                var results = frame.getHitTestResults(this.hitTestSource);
+                if (!results.length) {
+                    this.lastHitMatrix = null;
+                    this.reticle.object3D.visible = false;
+                    if (this.hasReportedHit) {
+                        this.report('La retícula ha perdido la superficie. Mueve el teléfono lentamente.');
+                        this.hasReportedHit = false;
+                    }
+                    return;
+                }
+
+                var pose = results[0].getPose(this.referenceSpace);
+                if (!pose) {
+                    return;
+                }
+
+                this.lastHitMatrix = new THREE.Matrix4().fromArray(pose.transform.matrix);
+                this.reticle.object3D.matrixAutoUpdate = false;
+                this.reticle.object3D.matrix.copy(this.lastHitMatrix);
+                this.reticle.object3D.matrixWorldNeedsUpdate = true;
+                this.reticle.object3D.visible = true;
+
+                if (!this.hasReportedHit) {
+                    this.report('Superficie detectada. Toca para colocar la placa.');
+                    this.hasReportedHit = true;
+                }
+            },
+
+            onSelect: function () {
+                if (!this.lastHitMatrix) {
+                    this.report('Toque recibido, pero no hay una superficie detectada bajo la retícula.');
+                    return;
+                }
+
+                // Mantiene las dimensiones reales al aplicar la matriz de pose de WebXR.
+                this.target.object3D.matrixAutoUpdate = false;
+                this.target.object3D.matrix.copy(this.lastHitMatrix);
+                this.target.object3D.matrix.scale(this.target.object3D.scale);
+                this.target.object3D.matrixWorldNeedsUpdate = true;
+                this.target.object3D.visible = true;
+                this.report('Placa colocada. Toca otra superficie detectada para recolocarla.');
+            },
+
+            onExitVR: function () {
+                this.stopSession();
+                this.report('Sesión AR finalizada.');
+            },
+
+            onSessionEnd: function () {
+                this.stopSession();
+            },
+
+            stopSession: function () {
+                if (this.session) {
+                    this.session.removeEventListener('select', this.onSelect);
+                    this.session.removeEventListener('end', this.onSessionEnd);
+                }
+                if (this.hitTestSource) {
+                    this.hitTestSource.cancel();
+                }
+
+                this.session = null;
+                this.hitTestSource = null;
+                this.referenceSpace = null;
+                this.lastHitMatrix = null;
+                this.hasReportedHit = false;
+                if (this.reticle) {
+                    this.reticle.object3D.visible = false;
+                }
+            }
+        });
+    </script>
+    <style>
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+        }
+
+        #panel {
+            position: fixed;
+            z-index: 2;
+            top: 0.75rem;
+            left: 0.75rem;
+            width: min(25rem, calc(100vw - 3.5rem));
+            max-height: calc(100vh - 2rem);
+            overflow-y: auto;
+            padding: 0.85rem 1rem;
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            border-radius: 0.5rem;
+            background: rgba(0, 0, 0, 0.84);
+            color: #fff;
+            font-size: 0.95rem;
+            line-height: 1.5;
+        }
+
+        #panel h1 {
+            margin: 0 0 0.5rem;
+            font-size: 1.15rem;
+        }
+
+        #panel p {
+            margin: 0.45rem 0;
+        }
+
+        #estado {
+            padding: 0.55rem 0.65rem;
+            border-left: 3px solid #00e5ff;
+            background: rgba(255, 255, 255, 0.09);
+        }
+
+        #panel details {
+            margin-top: 0.65rem;
+            border-top: 1px solid rgba(255, 255, 255, 0.22);
+            padding-top: 0.55rem;
+        }
+
+        #panel summary {
+            cursor: pointer;
+            font-weight: bold;
+        }
+
+        #diagnosticos {
+            display: flex;
+            flex-direction: column;
+            gap: 0.35rem;
+            max-height: 35vh;
+            overflow-y: auto;
+            margin: 0.55rem 0 0;
+            padding: 0;
+            list-style: none;
+        }
+
+        #diagnosticos li {
+            padding: 0.45rem 0.55rem;
+            border-radius: 0.25rem;
+            background: rgba(255, 255, 255, 0.09);
+            overflow-wrap: anywhere;
+        }
+    </style>
+</head>
+<body>
+    <main id="panel" aria-live="polite">
+        <h1>GIGABYTE · V4.1 WebXR</h1>
+        <p id="estado" role="status">Preparando comprobaciones WebXR…</p>
+        <p>Entra en AR. Mueve el teléfono hasta ver la retícula y toca para colocar o recolocar la placa.</p>
+
+        <details>
+            <summary>Modificaciones V4.1</summary>
+            <p>Superficie MicroATX cuadrada de 0,244 × 0,244 m y 0,0016 m de grosor. La fotografía 2048 × 2048 se carga como textura de la cara superior mediante <code>a-assets</code>.</p>
+            <p>La imagen conserva su orientación original, sin giro ni espejo; su borde superior queda hacia el eje local −Z. La relación 1:1 cubre la superficie sin deformación. En esta versión no se añaden componentes elevados ni etiquetas.</p>
+        </details>
+
+        <details>
+            <summary>Registro de diagnóstico</summary>
+            <ol id="diagnosticos"></ol>
+        </details>
+    </main>
+
+    <a-scene
+        webxr="referenceSpaceType: local; requiredFeatures: local; optionalFeatures: hit-test, dom-overlay; overlayElement: #panel"
+        xr-mode-ui="XRMode: ar; enterAREnabled: true; enterVREnabled: false"
+        hit-test-webxr-directo="reticle: #reticula; target: #placa-gigabyte; image: #textura-placa">
+
+        <!-- El gestor de activos carga la fotografía local antes de mostrar la escena. -->
+        <a-assets timeout="10000">
+            <img
+                id="textura-placa"
+                src="assets/images/placa-gigabyte.webp"
+                alt="Fotografía superior de una placa base Gigabyte">
+        </a-assets>
+
+        <!-- Caja fina con dimensiones MicroATX exactas; el centro está en la pose de impacto. -->
+        <a-entity id="placa-gigabyte" visible="false">
+            <a-box
+                width="0.244"
+                height="0.0016"
+                depth="0.244"
+                color="#172b3b"
+                material="roughness: 1; metalness: 0">
+            </a-box>
+
+            <!-- Plano al ras de la cara superior; mantiene el mapa cuadrado sin estirarlo. -->
+            <a-plane
+                position="0 0.00081 0"
+                width="0.244"
+                height="0.244"
+                rotation="-90 0 0"
+                material="src: #textura-placa; shader: flat; side: double">
+            </a-plane>
+        </a-entity>
+
+        <!-- La pose de la retícula sigue directamente la superficie detectada. -->
+        <a-entity id="reticula" visible="false">
+            <a-ring
+                rotation="-90 0 0"
+                radius-inner="0.045"
+                radius-outer="0.06"
+                color="#00E5FF"
+                material="shader: flat; side: double">
+            </a-ring>
+            <a-circle
+                rotation="-90 0 0"
+                radius="0.012"
+                color="#FFFFFF"
+                material="shader: flat; side: double">
+            </a-circle>
+        </a-entity>
+
+        <a-entity camera></a-entity>
+    </a-scene>
+</body>
+</html>
