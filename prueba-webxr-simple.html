@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport"
+          content="width=device-width, initial-scale=1.0">
+
+    <title>Prueba básica WebXR</title>
+
+    <script src="https://aframe.io/releases/1.8.0/aframe.min.js"></script>
+</head>
+
+<body>
+
+    <!-- Detecta superficies reales para posicionar el objeto. -->
+    <a-scene
+        xr-mode-ui="XRMode: ar"
+        webxr="requiredFeatures: hit-test"
+        ar-hit-test="target: #objeto">
+
+        <a-entity id="objeto" position="0 0 -1">
+
+            <a-box
+                position="0 0.1 0"
+                width="0.2"
+                height="0.2"
+                depth="0.2"
+                color="#1976D2">
+            </a-box>
+
+        </a-entity>
+
+        <a-camera position="0 0 0"></a-camera>
+
+    </a-scene>
+
+</body>
+</html>
