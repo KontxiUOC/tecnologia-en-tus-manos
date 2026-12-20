@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Prueba independiente de cámara WebXR y detección manual de superficies con A-Frame 1.6.0.">
+    <title>Prueba WebXR alternativa</title>
+
+    <script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+    <script>
+        AFRAME.registerComponent('hit-test-webxr-directo', {
+            schema: {
+                reticle: { type: 'selector' },
+                target: { type: 'selector' }
+            },
+
+            init: function () {
+                this.status = document.querySelector('#estado');
+                this.diagnostics = document.querySelector('#diagnosticos');
+                this.reticle = this.data.reticle;
+                this.target = this.data.target;
+                this.session = null;
+                this.hitTestSource = null;
+                this.referenceSpace = null;
+                this.lastHitMatrix = null;
+                this.hasReportedHit = false;
+
+                this.onEnterVR = this.onEnterVR.bind(this);
+                this.onExitVR = this.onExitVR.bind(this);
+                this.onSelect = this.onSelect.bind(this);
+                this.onSessionEnd = this.onSessionEnd.bind(this);
+
+                this.el.addEventListener('enter-vr', this.onEnterVR);
+                this.el.addEventListener('exit-vr', this.onExitVR);
+                this.report('Página cargada. El cubo de referencia permite comprobar la cámara al entrar en AR.');
+                this.checkSupport();
+            },
+
+            remove: function () {
+                this.el.removeEventListener('enter-vr', this.onEnterVR);
+                this.el.removeEventListener('exit-vr', this.onExitVR);
+                this.stopSession();
+            },
+
+            report: function (message) {
+                this.status.textContent = message;
+                var entry = document.createElement('li');
+                entry.textContent = new Date().toLocaleTimeString() + ' — ' + message;
+                this.diagnostics.prepend(entry);
+            },
+
+            checkSupport: function () {
+                if (!window.isSecureContext) {
+                    this.report('Aviso: WebXR requiere HTTPS o localhost.');
+                }
+
+                if (!navigator.xr) {
+                    this.report('Este navegador no expone navigator.xr; no se puede iniciar WebXR.');
+                    return;
+                }
+
+                navigator.xr.isSessionSupported('immersive-ar').then(function (supported) {
+                    this.report(supported
+                        ? 'El navegador indica que immersive-ar está disponible.'
+                        : 'El navegador indica que immersive-ar no está disponible.');
+                }.bind(this)).catch(function (error) {
+                    this.report('No se pudo consultar el soporte WebXR: ' + error.message);
+                }.bind(this));
+            },
+
+            onEnterVR: function () {
+                this.startSession();
+            },
+
+            startSession: async function () {
+                var renderer = this.el.sceneEl.renderer;
+                var session = renderer && renderer.xr && renderer.xr.getSession();
+
+                if (!session) {
+                    this.report('No se encontró una sesión WebXR immersive-ar activa.');
+                    return;
+                }
+
+                this.session = session;
+                session.addEventListener('select', this.onSelect);
+                session.addEventListener('end', this.onSessionEnd);
+                this.report('Fase 1: sesión AR activa. Comprueba que ves la cámara y el cubo azul de referencia.');
+
+                try {
+                    var viewerSpace = await session.requestReferenceSpace('viewer');
+                    var hitTestSource = await session.requestHitTestSource({ space: viewerSpace });
+                    var referenceSpace = renderer.xr.getReferenceSpace();
+                    if (!referenceSpace) {
+                        referenceSpace = await session.requestReferenceSpace('local');
+                    }
+
+                    if (this.session !== session) {
+                        hitTestSource.cancel();
+                        return;
+                    }
+
+                    this.hitTestSource = hitTestSource;
+                    this.referenceSpace = referenceSpace;
+                    this.report('Fase 2: hit-test activo. Mueve el teléfono para buscar una superficie y toca para colocar el cubo.');
+                } catch (error) {
+                    this.report('No se pudo iniciar WebXR Hit Test: ' + error.message);
+                }
+            },
+
+            tick: function () {
+                if (!this.session || !this.hitTestSource || !this.referenceSpace) {
+                    return;
+                }
+
+                var scene = this.el.sceneEl;
+                var frame = scene.frame || scene.renderer.xr.getFrame();
+                if (!frame) {
+                    return;
+                }
+
+                var results = frame.getHitTestResults(this.hitTestSource);
+                if (!results.length) {
+                    this.lastHitMatrix = null;
+                    this.reticle.object3D.visible = false;
+                    if (this.hasReportedHit) {
+                        this.report('No hay superficie bajo la retícula; sigue moviendo el teléfono lentamente.');
+                        this.hasReportedHit = false;
+                    }
+                    return;
+                }
+
+                var pose = results[0].getPose(this.referenceSpace);
+                if (!pose) {
+                    return;
+                }
+
+                this.lastHitMatrix = new THREE.Matrix4().fromArray(pose.transform.matrix);
+                this.reticle.object3D.matrixAutoUpdate = false;
+                this.reticle.object3D.matrix.copy(this.lastHitMatrix);
+                this.reticle.object3D.matrixWorldNeedsUpdate = true;
+                this.reticle.object3D.visible = true;
+
+                if (!this.hasReportedHit) {
+                    this.report('Superficie detectada. Toca la pantalla para colocar el cubo.');
+                    this.hasReportedHit = true;
+                }
+            },
+
+            onSelect: function () {
+                if (!this.lastHitMatrix) {
+                    this.report('Toque recibido, pero todavía no hay una superficie detectada.');
+                    return;
+                }
+
+                this.target.object3D.matrixAutoUpdate = false;
+                this.target.object3D.matrix.copy(this.lastHitMatrix);
+                this.target.object3D.matrixWorldNeedsUpdate = true;
+                this.target.object3D.visible = true;
+                this.report('Cubo colocado. Toca otra superficie detectada para moverlo.');
+            },
+
+            onExitVR: function () {
+                this.stopSession();
+                this.report('Sesión AR finalizada.');
+            },
+
+            onSessionEnd: function () {
+                this.stopSession();
+            },
+
+            stopSession: function () {
+                if (this.session) {
+                    this.session.removeEventListener('select', this.onSelect);
+                    this.session.removeEventListener('end', this.onSessionEnd);
+                }
+                if (this.hitTestSource) {
+                    this.hitTestSource.cancel();
+                }
+
+                this.session = null;
+                this.hitTestSource = null;
+                this.referenceSpace = null;
+                this.lastHitMatrix = null;
+                this.hasReportedHit = false;
+                if (this.reticle) {
+                    this.reticle.object3D.visible = false;
+                }
+            }
+        });
+    </script>
+    <style>
+        html,
+        body {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            overflow: hidden;
+            font-family: Arial, sans-serif;
+        }
+
+        #panel {
+            position: fixed;
+            z-index: 2;
+            top: 0.75rem;
+            left: 0.75rem;
+            width: min(25rem, calc(100vw - 3.5rem));
+            max-height: calc(100vh - 2rem);
+            overflow-y: auto;
+            padding: 0.85rem 1rem;
+            border-radius: 0.5rem;
+            background: rgba(0, 0, 0, 0.78);
+            color: #fff;
+            font-size: 0.9rem;
+            line-height: 1.4;
+        }
+
+        #panel h1 {
+            margin: 0 0 0.45rem;
+            font-size: 1.1rem;
+        }
+
+        #panel p {
+            margin: 0.4rem 0;
+        }
+
+        #panel details {
+            margin-top: 0.6rem;
+        }
+
+        #diagnosticos {
+            margin: 0.4rem 0 0;
+            padding-left: 1.25rem;
+            font-size: 0.8rem;
+        }
+
+        #diagnosticos li {
+            margin-top: 0.2rem;
+        }
+
+        #panel summary {
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <main id="panel" aria-live="polite">
+        <h1>Prueba WebXR alternativa · A-Frame 1.6.0</h1>
+        <p id="estado" role="status">Preparando comprobaciones WebXR…</p>
+        <p>Entra en AR: primero verifica cámara + cubo azul; después, apunta a una superficie y toca para colocar el cubo.</p>
+
+        <details>
+            <summary>Qué comprueba y limitaciones</summary>
+            <p>El cubo azul inicial comprueba únicamente que la imagen de cámara y el renderizado 3D funcionan juntos. No depende del hit-test.</p>
+            <p>La segunda fase solicita directamente WebXR Hit Test, consulta resultados por fotograma y usa la pose de la API para la retícula y el cubo. No usa el componente integrado <code>ar-hit-test</code>.</p>
+            <p>Hit-test y superposición DOM se solicitan como funciones opcionales: si el navegador no las ofrece, la fase de cámara puede seguir sirviendo para diagnóstico. Se necesita un navegador compatible, HTTPS (o localhost), permisos de cámara, servicios AR del dispositivo y superficies/iluminación que permitan el seguimiento.</p>
+            <p>La colocación no se guarda como anclaje persistente y se pierde al terminar la sesión. Esta prueba no puede corregir una pantalla negra originada por el navegador, el controlador XR o el dispositivo.</p>
+            <p>Contexto del proyecto: en el Huawei P30 indicado, la demo externa de Hit Test funciona; A-Frame 1.6.0 activa cámara sin colocar el cubo, 1.8.0 no lo corrige y las escenas simplificadas/Hello AR World quedan negras. Esta página separa el renderizado inicial del hit-test para acotar en qué fase aparece el fallo.</p>
+        </details>
+
+        <details>
+            <summary>Registro de diagnóstico</summary>
+            <ol id="diagnosticos"></ol>
+        </details>
+    </main>
+
+    <a-scene
+        webxr="referenceSpaceType: local; requiredFeatures: local; optionalFeatures: hit-test, dom-overlay; overlayElement: #panel"
+        xr-mode-ui="XRMode: ar; enterAREnabled: true; enterVREnabled: false"
+        hit-test-webxr-directo="reticle: #reticula; target: #cubo">
+
+        <a-entity id="cubo" position="0 -0.12 -0.65">
+            <a-box
+                position="0 0.09 0"
+                width="0.18"
+                height="0.18"
+                depth="0.18"
+                color="#1976D2">
+            </a-box>
+        </a-entity>
+
+        <a-entity id="reticula" visible="false">
+            <a-ring
+                rotation="-90 0 0"
+                radius-inner="0.045"
+                radius-outer="0.06"
+                color="#00E5FF"
+                material="shader: flat; side: double">
+            </a-ring>
+            <a-circle
+                rotation="-90 0 0"
+                radius="0.012"
+                color="#FFFFFF"
+                material="shader: flat; side: double">
+            </a-circle>
+        </a-entity>
+
+        <a-entity camera></a-entity>
+    </a-scene>
+</body>
+</html>
